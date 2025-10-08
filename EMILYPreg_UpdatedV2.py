@@ -63,7 +63,7 @@ class Custom_CE_Loss(nn.Module):
         dev = self.y_pred2.device
         T, B, _ = self.y_pred2.shape
 
-        # Extract predicted parameters (11 parameters with Â±95% variation)
+        # Extract predicted parameters (11 parameters with Ã‚Â±95% variation)
         maxChange = 200.0
         getp = lambda k: self.y_pred2[:,:,k]  # [T,B]
     
@@ -255,7 +255,7 @@ class Custom_CE_Loss(nn.Module):
         dev = self.y_pred2.device
         T, B, _ = self.y_pred2.shape
 
-        # Extract predicted parameters (11 parameters with Â±95% variation)
+        # Extract predicted parameters (11 parameters with Ã‚Â±95% variation)
         maxChange = 200.0
         getp = lambda k: self.y_pred2[:,:,k]  # [T,B]
     
@@ -284,7 +284,8 @@ class Custom_CE_Loss(nn.Module):
 
         # Get actual glucose data
         GVal = self.y_true2[:, :, 0]  # [T,B] - actual glucose values
-    
+        #self.y_basal = self.y_basal
+        #self.y_ins = self.y_ins
         # Initialize state variables
         pmVal = torch.zeros_like(GVal, device=dev)
         Isc1Val = self.y_basal[:,:,0] / (kd * Vi)
@@ -321,7 +322,7 @@ class Custom_CE_Loss(nn.Module):
         tau = torch.tensor(5.0, device=dev)
         stableEps = torch.tensor(100000.0, device=dev)
         eps = torch.tensor(25.0, device=dev)
-
+        pdb.set_trace()
         # Medical simulation loop (adaptive length)
         for i in range(1, limitLoop, 1):
             ka1 = torch.tensor(0.0, device=dev)
@@ -435,6 +436,7 @@ class Custom_CE_Loss(nn.Module):
         err = torch.sqrt(torch.sum(
             torch.square(self.y_true2[:,:,0:limitLoop] - GVal) / limitLoop, dim=2
         ))
+        pdb.set_trace()        
         if torch.mean(err) < 2:
             pdb.set_trace()
         return GVal  # Return scalar for training    
@@ -713,7 +715,7 @@ class HarModel(nn.Module):
         dev = y_pred.device
         T, B, _ = y_pred.shape
         
-        # Extract predicted parameters (11 parameters with Â±95% variation)
+        # Extract predicted parameters (11 parameters with Ã‚Â±95% variation)
         maxChange = 200.0
         getp = lambda k: y_pred[:,:,k]  # [T,B]
         
@@ -1095,7 +1097,8 @@ class HarModel(nn.Module):
             rmse = torch.sqrt(mse)
             
             print(f"RMSE (mean glucose): {rmse.item():.4f} mg/dL")
-            print(f"MSE (mean glucose): {mse.item():.4f} (mg/dL)Â²")
+            print(f"MSE (mean glucose): {mse.item():.4f} (mg/dL)Ã‚Â²")
+            
             
             # Calculate RMSE per sample for more detailed analysis
             sample_rmse = torch.abs(predicted_glucose_mean - actual_glucose_mean[:144])
@@ -1196,9 +1199,9 @@ def _run_csv_scenario_with_lossFV2(csv_path, out_csv=None, out_plot=None):
 
     # Build tensors in the shapes expected by Custom_CE_Loss.lossFV2
     gt_glucose = torch.tensor(df5[col_glucose].values, dtype=torch.float32, device=device).view(1,1,-1)
-    meal_seq   = torch.tensor(df5[col_meal].values,   dtype=torch.float32, device=device).view(1,1,-1)
-    bolus_seq  = torch.tensor(df5[col_bolus].values,  dtype=torch.float32, device=device).view(1,1,-1)
-    basal_seq  = torch.tensor(df5[col_basal].values,  dtype=torch.float32, device=device).view(1,1,-1)
+    meal_seq   = torch.tensor(df5[col_meal].values,   dtype=torch.float32, device=device).view(1,1,-1)*1000/76.37
+    bolus_seq  = torch.tensor(df5[col_bolus].values,  dtype=torch.float32, device=device).view(1,1,-1)*100*1000/76.37
+    basal_seq  = torch.tensor(df5[col_basal].values,  dtype=torch.float32, device=device).view(1,1,-1)*100*1000/76.37
     if col_u2ss and col_u2ss in df5.columns:
         u2ss_seq = torch.tensor(df5[col_u2ss].values, dtype=torch.float32, device=device).view(1,1,-1)
     else:
@@ -1216,7 +1219,7 @@ def _run_csv_scenario_with_lossFV2(csv_path, out_csv=None, out_plot=None):
     initIsc2 = torch.zeros_like(gt_glucose)
     initIp   = torch.zeros_like(gt_glucose)
     BW_t     = torch.zeros_like(gt_glucose)
-
+    pdb.set_trace()
     # Reuse your Custom_CE_Loss class to get lossFV2 glucose traces
     with torch.no_grad():
         loss_obj = Custom_CE_Loss(
@@ -1233,7 +1236,7 @@ def _run_csv_scenario_with_lossFV2(csv_path, out_csv=None, out_plot=None):
             option=2  # forward() would call lossFV2, but we'll call it directly below
         )
         G_sim = loss_obj.lossFV2().squeeze().detach().cpu().numpy()
-
+    
     # Align to simulator length (lossFV2 caps to 144 steps)
     L = len(G_sim)
     gt = gt_glucose.squeeze().detach().cpu().numpy()[:L]
@@ -1296,7 +1299,7 @@ if __name__ == "__main__":
     parser.add_argument('--model',  default="lstm")
     parser.add_argument('--log',    default=1,   type=int)
     parser.add_argument('--size',   default=32,  type=int)
-    parser.add_argument('--epochs', default=10,  type=int)
+    parser.add_argument('--epochs', default=80,  type=int)
     parser.add_argument('--id',     default=1,   type=int)
     
     # Add optional flags for scenario evaluation
