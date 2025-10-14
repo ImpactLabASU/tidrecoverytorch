@@ -243,8 +243,8 @@ class Custom_CE_Loss(nn.Module):
         err = torch.sqrt(torch.sum(
             torch.square(self.y_true2[:,:,0:limitLoop] - GVal) / limitLoop, dim=2
         ))
-        if torch.mean(err) < 2:
-            pdb.set_trace()
+        #if torch.mean(err) < 2:
+            #pdb.set_trace()
         return torch.mean(err)  # Return scalar for training
 
 
@@ -272,10 +272,12 @@ class Custom_CE_Loss(nn.Module):
         alpha = torch.tensor(7.0, device=dev)
         kd = (1 + (0.5 - getp(7)) * maxChange / 100.0) * 0.026
         beta = torch.floor((1 + (0.5 - getp(9)) *maxChange / 100.0) * 15)
+        
         Vi = torch.tensor(0.126, device=dev)
         ka2 = (1 + (0.5 - getp(8)) * maxChange / 100.0) * 0.014
         ke = torch.tensor(0.127, device=dev)
         bolusD = torch.floor((1 + (0.5 - getp(10)) * maxChange / 100.0) * 15)
+        
         r2 = torch.tensor(0.8124, device=dev)
 
         # NEW: integer delays (nearest integer to beta/5 and bolusD/5), per (t,b)
@@ -288,7 +290,7 @@ class Custom_CE_Loss(nn.Module):
         #self.y_ins = self.y_ins
         # Initialize state variables
         pmVal = torch.zeros_like(GVal, device=dev)
-        Isc1Val = self.y_basal[:,:,0] / (kd * Vi)
+        Isc1Val = (self.y_basal[:,:,0]) / (kd * Vi)
         Isc2Val = kd * torch.div(Isc1Val, ka2 + 1e-12)
         IpVal = torch.mul(ka2, Isc2Val) / ke
     
@@ -322,7 +324,7 @@ class Custom_CE_Loss(nn.Module):
         tau = torch.tensor(5.0, device=dev)
         stableEps = torch.tensor(100000.0, device=dev)
         eps = torch.tensor(25.0, device=dev)
-        pdb.set_trace()
+        #pdb.set_trace()
         # Medical simulation loop (adaptive length)
         for i in range(1, limitLoop, 1):
             ka1 = torch.tensor(0.0, device=dev)
@@ -436,9 +438,9 @@ class Custom_CE_Loss(nn.Module):
         err = torch.sqrt(torch.sum(
             torch.square(self.y_true2[:,:,0:limitLoop] - GVal) / limitLoop, dim=2
         ))
-        pdb.set_trace()        
-        if torch.mean(err) < 2:
-            pdb.set_trace()
+        #pdb.set_trace()        
+        #if torch.mean(err) < 2:
+            #pdb.set_trace()
         return GVal  # Return scalar for training    
             
         
@@ -851,7 +853,7 @@ class HarModel(nn.Module):
             diffDummy = dummyG1 - GVal[i-1]
             mask = torch.abs(diffDummy) <= 3000.0
             dummyG1 = torch.where(mask, dummyG1, GVal[i-1])
-            pdb.set_trace()
+            #pdb.set_trace()
             # Update state variables
             Isc1Val[i] = dummyIsc1
             Isc2Val[i] = dummyIsc2
@@ -1027,7 +1029,7 @@ class HarModel(nn.Module):
             
             # Extract mean predictions (EXACT same as TensorFlow)
             tyMean2 = t_pred.mean(dim=0).mean(dim=0)  # Average across time and batch -> [11]
-            torch.save(tyMean2.detach().cpu(), "mean_logits.pt")
+            torch.save(tyMean2.detach().cpu(), f"mean_logits_P{numID}.pt")
             # Convert normalized predictions to physical parameters (EXACT same as TensorFlow)
             maxChange = 200.0
             kempt = float((1 + (0.5 - tyMean2[0]) * maxChange / 100.0) * 0.18)
@@ -1102,7 +1104,7 @@ class HarModel(nn.Module):
             
             # Calculate RMSE per sample for more detailed analysis
             sample_rmse = torch.abs(predicted_glucose_mean - actual_glucose_mean[:144])
-            pdb.set_trace()
+            #pdb.set_trace()
             print(f"RMSE per sample: {sample_rmse.cpu().numpy()}")
             print(f"Mean RMSE per sample: {torch.mean(sample_rmse).item():.4f} mg/dL")
             print(f"Std RMSE per sample: {torch.std(sample_rmse).item():.4f} mg/dL")
@@ -1130,6 +1132,23 @@ class HarModel(nn.Module):
 # 5-min scenario evaluation from a 1-min CSV using lossFV2
 # ============================
 
+def _load_patient_bw_kg(num_id: int, default_bw: float = 76.37) -> float:
+    """
+    Load patient BW (kg) from training data: data/har/UCI HAR Dataset/trainSim/P{num_id}_BW.txt.
+    If the file has multiple values, returns the mean. Falls back to default if missing.
+    """
+    import numpy as np, os
+    bw_path = f"data/har/UCI HAR Dataset/trainSim/P{num_id}_BW.txt"
+    if os.path.isfile(bw_path):
+        try:
+            bw_arr = np.loadtxt(bw_path)
+            bw_val = float(np.mean(bw_arr))
+            if np.isfinite(bw_val) and bw_val > 0:
+                return bw_val
+        except Exception:
+            pass
+    return float(default_bw)
+
 def _downsample_1min_to_5min_df(df, col_glucose, col_meal, col_bolus, col_basal, col_u2ss=None):
     import numpy as np
     df = df.reset_index(drop=True)
@@ -1145,7 +1164,8 @@ def _downsample_1min_to_5min_df(df, col_glucose, col_meal, col_bolus, col_basal,
         agg[col_u2ss] = "mean"
     return df.groupby(bin_id).agg(agg).reset_index(drop=True)
 
-def _run_csv_scenario_with_lossFV2(csv_path, out_csv=None, out_plot=None):
+def _run_csv_scenario_with_lossFV2(csv_path, out_csv=None, out_plot=None, bw_kg=None, num_id=None):
+
     """
     Reads a 1-min CSV containing columns: glucose, cho/meal, bolus, basal (and optional u2ss),
     downsamples to 5-min, uses first glucose value as initial state, then simulates with lossFV2
@@ -1157,6 +1177,31 @@ def _run_csv_scenario_with_lossFV2(csv_path, out_csv=None, out_plot=None):
 
     # Load CSV
     df = pd.read_csv(csv_path)
+    
+    
+    
+        # Determine BW (kg): CLI override > training file > default
+    if bw_kg is None:
+        if num_id is None:
+            # fallback to global numID if caller didn't pass num_id
+            try:
+                from builtins import numID as _global_numID  # will fail; harmless
+            except Exception:
+                _global_numID = None
+        else:
+            _global_numID = num_id
+
+        bw_kg = _load_patient_bw_kg(_global_numID if _global_numID is not None else 1, default_bw=76.37)
+
+    print(f"[CSV Scenario] Using BW = {bw_kg:.2f} kg for scaling.")
+
+    
+    
+    
+    
+    
+    
+    
     # Normalize column names
     norm_cols = {c: c.strip().lower().replace(" ", "_") for c in df.columns}
     df = df.rename(columns=norm_cols)
@@ -1199,9 +1244,9 @@ def _run_csv_scenario_with_lossFV2(csv_path, out_csv=None, out_plot=None):
 
     # Build tensors in the shapes expected by Custom_CE_Loss.lossFV2
     gt_glucose = torch.tensor(df5[col_glucose].values, dtype=torch.float32, device=device).view(1,1,-1)
-    meal_seq   = torch.tensor(df5[col_meal].values,   dtype=torch.float32, device=device).view(1,1,-1)*1000/76.37
-    bolus_seq  = torch.tensor(df5[col_bolus].values,  dtype=torch.float32, device=device).view(1,1,-1)*100*1000/76.37
-    basal_seq  = torch.tensor(df5[col_basal].values,  dtype=torch.float32, device=device).view(1,1,-1)*100*1000/76.37
+    meal_seq   = torch.tensor(df5[col_meal].values,   dtype=torch.float32, device=device).view(1,1,-1)*1000/bw_kg
+    bolus_seq  = torch.tensor(df5[col_bolus].values,  dtype=torch.float32, device=device).view(1,1,-1)*100*1000/bw_kg
+    basal_seq  = torch.tensor(df5[col_basal].values,  dtype=torch.float32, device=device).view(1,1,-1)*100*1000/bw_kg
     if col_u2ss and col_u2ss in df5.columns:
         u2ss_seq = torch.tensor(df5[col_u2ss].values, dtype=torch.float32, device=device).view(1,1,-1)
     else:
@@ -1209,7 +1254,7 @@ def _run_csv_scenario_with_lossFV2(csv_path, out_csv=None, out_plot=None):
 
     # Use the first glucose as the initial value
     gt_glucose[..., 0] = initial_glucose
-    mean_logits = torch.load("mean_logits.pt", map_location=device)  # shape [11]
+    mean_logits = torch.load(f"mean_logits_P{numID}.pt", map_location=device)  # shape [11]
     logits = mean_logits.view(1, 1, 11).to(device)           
     # Neutral parameter logits so your mapping uses baseline physiology
     #logits = torch.full((1,1,11), 0.5, dtype=torch.float32, device=device)
@@ -1219,7 +1264,8 @@ def _run_csv_scenario_with_lossFV2(csv_path, out_csv=None, out_plot=None):
     initIsc2 = torch.zeros_like(gt_glucose)
     initIp   = torch.zeros_like(gt_glucose)
     BW_t     = torch.zeros_like(gt_glucose)
-    pdb.set_trace()
+    if numID == 2:
+        pdb.set_trace()
     # Reuse your Custom_CE_Loss class to get lossFV2 glucose traces
     with torch.no_grad():
         loss_obj = Custom_CE_Loss(
@@ -1310,6 +1356,13 @@ if __name__ == "__main__":
     parser.add_argument('--plot_out', type=str, default=None,
                         help="Output PNG path for simulated plot.")
                         
+    parser.add_argument('--train', type=int, choices=[0, 1], default=None,
+                    help="Training mode: omit flag to train; 1=always train; 0=train only if mean_logits for this patient is missing.")    
+                    
+    parser.add_argument('--bw', type=float, default=None,
+                    help="Override body weight (kg) for scenario scaling. "
+                         "Default: load P{id}_BW.txt from training data.")                                
+                        
     args = parser.parse_args()
 
     numID = args.id
@@ -1323,7 +1376,43 @@ if __name__ == "__main__":
     # Build data/model and train
     har_data = HarData(seq_len=16)
     model = HarModel(model_type=args.model, model_size=args.size)
-    model.fit(har_data, epochs=args.epochs, log_period=args.log)
+    
+    ml_path = f"mean_logits_P{numID}.pt"
+
+    def _train_and_note():
+        model.fit(har_data, epochs=args.epochs, log_period=args.log)
+        print("PyTorch medical parameter estimation run finished.")
+        # (Optional) sanity message if logits saved inside fit()
+        if os.path.isfile(ml_path):
+            print(f"Found {ml_path} after training.")
+        else:
+            print(f"Note: {ml_path} not found after training; ensure fit() saves tyMean2 there.")
+
+    # Decide training behavior
+    if args.train is None:
+        # Flag omitted => train
+        print("--train not specified: training.")
+        _train_and_note()
+
+    elif args.train == 1:
+        # Always train
+        print("--train 1: training unconditionally.")
+        _train_and_note()
+
+    else:  # args.train == 0
+        # Train only if patient-specific mean_logits is missing
+        if os.path.isfile(ml_path):
+            print(f"--train 0 and {ml_path} exists: skipping training.")
+            # You may still want the model weights loaded for other ops:
+            model.restore()
+            print("Checkpoint restore done (if available).")
+        else:
+            print(f"--train 0 but {ml_path} is missing: training now to produce it.")
+            _train_and_note()
+    
+        #model.fit(har_data, epochs=args.epochs, log_period=args.log)
+        
+        
     print("PyTorch medical parameter estimation run finished.")
     
     
@@ -1332,7 +1421,13 @@ if __name__ == "__main__":
     
 
     if args.csv_scenario:
-        _run_csv_scenario_with_lossFV2(args.csv_scenario, args.csv_out, args.plot_out)
+        _run_csv_scenario_with_lossFV2(
+            args.csv_scenario,
+            args.csv_out,
+            args.plot_out,
+            bw_kg=args.bw,      # may be None; loader handles fallback
+            num_id=numID        # pass current patient ID so we load P{numID}_BW.txt
+        )
         sys.exit(0)   
 
 # RUN AS : python3 OnyiParamEstReplayGPU_updated_torch.py --model ltc --size 32 --epochs 80 --id 1
