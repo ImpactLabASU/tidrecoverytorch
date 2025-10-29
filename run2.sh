@@ -27,7 +27,7 @@ for numFile in $(seq 1 11); do
     # Run Python and capture output
     LOG_PATH="$OUT_DIR/log_p${pid}_f${numFile}.txt"
     set +e
-    PY_OUT=$(python3 EMILYPreg_UpdatedV2.py --model ltc --id "${pid}" --csv_scenario "${scen_file}" --train 0 2>&1 | tee "$LOG_PATH")
+    PY_OUT=$(python3 EMILYPreg_UpdatedV3.py --model ltc --id "${pid}" --csv_scenario "${scen_file}" --train 1 2>&1 | tee "$LOG_PATH")
     STATUS=$?
     set -e
 
